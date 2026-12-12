@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <title>Private VPN with DNS filtering – Ahasanul Haque</title>
+  <meta name="description" content="Case study: a home lab VPN with WireGuard, Pi-hole DNS filtering and Tailscale remote access on Ubuntu Server.">
+</head>
+<body>
+  <article class="case">
+    <a class="back" href="index.html">Back to all projects</a>
+
+    <header>
+      <h1>Private VPN with DNS filtering</h1>
+      <p class="lede">A home lab VPN that blocks ad and tracker domains, logs every DNS lookup, and works from my phone on mobile data.</p>
+      <dl class="facts">
+        <dt>Type</dt><dd>Personal home lab project</dd>
+        <dt>Year</dt><dd>2026</dd>
+        <dt>Tools</dt><dd>Ubuntu Server 24.04 in VirtualBox, Pi-hole, WireGuard, Tailscale, iptables</dd>
+      </dl>
+    </header>
+
+    <section>
+      <h2>The problem</h2>
+      <p>I wanted my phone to use my own DNS server wherever I am, so I could block ad and tracker domains and see every lookup my devices make. DNS logs are one of the main places a SOC analyst looks for malware calling home, so I also wanted real DNS logs of my own to read.</p>
+    </section>
+
+    <section>
+      <h2>Objectives</h2>
+      <ul>
+        <li>Run a DNS filtering server with query logging.</li>
+        <li>Set up an encrypted VPN tunnel by hand, managing my own keys.</li>
+        <li>Send all of my phone’s traffic and DNS through the home server.</li>
+        <li>Make it work outside my home network, not just on home Wi-Fi.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>How I built it</h2>
+      <ol>
+        <li><strong>A separate server.</strong> Installed Ubuntu Server on its own VirtualBox VM with a bridged network adapter, so it got its own address on my home network. I kept it separate from my Splunk VM because Pi-hole needs port 53, and managed it over SSH from PowerShell.</li>
+        <li><strong>DNS filtering.</strong> Installed Pi-hole with query logging fully on, then tested it with <code>nslookup</code>: a known ad domain came back as <code>0.0.0.0</code> (blocked) while normal domains resolved.</li>
+        <li><strong>WireGuard keys.</strong> Generated server and phone key pairs with <code>wg genkey</code> and <code>wg pubkey</code>, using <code>umask 077</code> so only root could read the private keys.</li>
+        <li><strong>Routing.</strong> Turned on IP forwarding with <code>sysctl</code> and added an iptables NAT (masquerade) rule in the tunnel’s PostUp and PostDown, so the VM could pass the phone’s traffic on to the internet.</li>
+        <li><strong>The tunnel.</strong> Wrote the server config for a separate tunnel network, started it with <code>wg-quick</code> as a systemd service, and gave the phone its config as a QR code made with <code>qrencode</code>. The phone’s DNS points at Pi-hole through the tunnel.</li>
+        <li><strong>Testing at home.</strong> On home Wi-Fi, <code>wg show</code> showed a completed handshake and traffic both ways, and Pi-hole’s query log showed lookups coming from the phone’s tunnel address.</li>
+        <li><strong>Remote access.</strong> To reach it from outside, I checked my router’s WAN address against my public IP and found double NAT (my router sits behind the ISP modem). Instead of forwarding ports through two routers, I set the VM up as a Tailscale exit node and made Pi-hole the DNS server for my Tailscale network.</li>
+        <li><strong>Testing remotely.</strong> On mobile data, a what’s-my-IP check showed my home IP, and Pi-hole logged the phone’s queries, so traffic and DNS were both going through the home server.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Problems I solved</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Problem</th><th>Cause</th><th>Fix</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>WireGuard service failed to start</td><td>The config file held literal <code>$(cat ...)</code> text instead of real keys, because it was pasted into an editor instead of run in the shell</td><td>Rebuilt the file from the shell with a heredoc and restarted the service</td></tr>
+            <tr><td>Pasted commands didn’t run properly</td><td>The terminal’s bracketed paste added control characters, so the shell never saw the end marker</td><td>Turned off bracketed paste for the session and pasted again</td></tr>
+            <tr><td>Private key shown on screen</td><td>Printed the key file while checking the config</td><td>Generated a new server key pair</td></tr>
+            <tr><td>Couldn’t reach the VPN from outside</td><td>Double NAT between the ISP modem and my router</td><td>Used a Tailscale exit node instead of port forwarding</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Why it matters for a SOC</h2>
+      <p>DNS is where a lot of malicious activity first shows up: malware looking up its command and control server, or a device reaching out to tracking and phishing domains. Running the DNS server myself showed me what normal DNS traffic from a phone looks like, which is the baseline an analyst needs before spotting something unusual.</p>
+    </section>
+
+    <section>
+      <h2>Limitations</h2>
+      <ul>
+        <li>DNS blocking can’t stop ads served from the same domains as the content, like YouTube and social media ads.</li>
+        <li>Devices with private DNS or secure DNS turned on skip Pi-hole completely.</li>
+        <li>The server runs on my PC, so remote access only works while the PC is on.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>What I learned</h2>
+      <ul>
+        <li>How public and private keys are split between the two ends of a WireGuard tunnel.</li>
+        <li>Why a VPN server needs IP forwarding and NAT to act as a gateway.</li>
+        <li>How to spot double NAT by comparing the router’s WAN address with the public IP.</li>
+        <li>Check what is actually in a config file before guessing why a service failed.</li>
+      </ul>
+    </section>
+
+    <footer><a href="index.html">Back to all projects</a></footer>
+  </article>
+</body>
+</html>
